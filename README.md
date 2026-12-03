@@ -25,4 +25,4 @@ A smart Arabic keyboard with magical glass themes and advanced AI. Phone and Goo
 
 ---
 
-© 2026 **MAJEDX92** — جميع الحقوق محفوظة. مشاهدة الكود مسموحة، أخذه أو نسبته ممنوع (انظر [LICENSE](LICENSE)).
+© 2026 **MAJEDX92** — جميع الحقوق محفوظة. مشاهدة الكود مسموحة، أخذه أو نسبته ممنوع.
