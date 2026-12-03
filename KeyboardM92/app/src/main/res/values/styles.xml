@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ثيم شاشة التطبيق الرئيسية: داكن بلا شريط عنوان، ولون الخلفية نفسه من أول إطار -->
+    <style name="Theme.M92" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#05060A</item>
+        <item name="android:statusBarColor">#05060A</item>
+        <item name="android:navigationBarColor">#05060A</item>
+        <item name="colorAccent">#2F8CFF</item>
+        <item name="android:textColorHighlight">#552F8CFF</item>
+    </style>
+</resources>

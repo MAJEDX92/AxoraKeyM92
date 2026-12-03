@@ -1,0 +1,152 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # لنشر نسخة التلفاز في إصدار GitHub (زر «تحديث التطبيق»)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add images
+        run: |
+          D=KeyboardM92/app/src/main/res/drawable-nodpi
+          M=KeyboardM92/app/src/main/AndroidManifest.xml
+          mkdir -p $D
+          pick() { ls "$1"/* 2>/dev/null | grep -iE '\.(png|jpe?g|webp)$' | head -n 1; }
+          ic=$(pick icon)
+          if [ -n "$ic" ]; then
+            e=$(echo "${ic##*.}" | tr 'A-Z' 'a-z' | sed 's/jpeg/jpg/')
+            rm -f $D/app_icon.*
+            cp "$ic" "$D/app_icon.$e"
+          fi
+          bg=$(pick bg)
+          if [ -n "$bg" ]; then
+            e=$(echo "${bg##*.}" | tr 'A-Z' 'a-z' | sed 's/jpeg/jpg/')
+            rm -f $D/kb_bg.*
+            cp "$bg" "$D/kb_bg.$e"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Add Kufi font (Reem Kufi, SIL Open Font License)
+        run: |
+          A=KeyboardM92/app/src/main/assets
+          mkdir -p $A
+          curl -fsSL -o $A/reemkufi.ttf "https://github.com/google/fonts/raw/main/ofl/reemkufi/ReemKufi%5Bwght%5D.ttf" || echo "::warning::font download failed"
+
+      - name: Add Arabic fonts (Google Fonts, SIL OFL)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          A=KeyboardM92/app/src/main/assets
+          mkdir -p $A
+          for f in cairo tajawal almarai amiri lalezar changa elmessiri notokufiarabic notonaskharabic rakkas arefruqaa lemonada marhey jomhuria mada blaka harmattan scheherazadenew kufam katibeh readexpro ibmplexsansarabic poppins montserrat oswald playfairdisplay lobster pacifico; do
+            url=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/google/fonts/contents/ofl/$f" \
+              | jq -r '[.[] | select(.name|test("\\.ttf$")) | select(.name|test("Italic")|not)] as $t | (($t|map(select(.name|test("Regular")))) + $t)[0].download_url // empty' 2>/dev/null)
+            if [ -n "$url" ] && curl -fsSL "$url" -o "$A/font_$f.ttf"; then echo "font $f ok"; else echo "::warning::font $f not added"; rm -f "$A/font_$f.ttf"; fi
+          done
+
+      - name: Add word lists (FrequencyWords, CC BY-SA 4.0)
+        run: |
+          A=KeyboardM92/app/src/main/assets
+          mkdir -p $A
+          base=https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018
+          curl -fsSL $base/ar/ar_50k.txt -o /tmp/ar.txt || echo "::warning::ar list failed"
+          curl -fsSL $base/en/en_50k.txt -o /tmp/en.txt || echo "::warning::en list failed"
+          python3 - <<'PY'
+          import re
+          def make(src, dst, rx):
+              try:
+                  out = []
+                  for line in open(src, encoding='utf-8', errors='ignore'):
+                      w = line.split(' ')[0].strip()
+                      if re.fullmatch(rx, w) and len(w) > 1:
+                          out.append(w)
+                      if len(out) >= 30000:
+                          break
+                  open(dst, 'w', encoding='utf-8').write('\n'.join(out))
+                  print(dst, len(out))
+              except Exception as e:
+                  print('skip', src, e)
+          make('/tmp/ar.txt', 'KeyboardM92/app/src/main/assets/dict_ar.txt', r'[\u0621-\u064A]+')
+          make('/tmp/en.txt', 'KeyboardM92/app/src/main/assets/dict_en.txt', r"[a-z']+")
+          PY
+
+      - name: Signing key
+        env:
+          KS: ${{ secrets.M92_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > KeyboardM92/app/m92.jks
+            echo "Using fixed M92 signing key"
+          else
+            echo "::warning::M92_KEYSTORE_B64 secret not set - using a temporary debug key"
+          fi
+
+      - name: Build APK
+        working-directory: KeyboardM92
+        env:
+          M92_KEY_PASS: ${{ secrets.M92_KEY_PASS }}
+          GIPHY_KEY: ${{ secrets.GIPHY_KEY }}
+        run: gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AxoraKeyM92-phone-apk
+          path: KeyboardM92/app/build/outputs/apk/phone/debug/app-phone-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AxoraKeyM92-TV-apk
+          path: KeyboardM92/app/build/outputs/apk/tv/debug/app-tv-debug.apk
+
+      # ينشر آخر نسخة (تلفاز وجوال) في إصدار GitHub ثابت الوسم (tv-latest / phone-latest) ليحدّث التطبيق نفسه
+      # من زر «تحديث التطبيق» بلا تسجيل دخول. يرفع الملف ثم latest.json، ولا ينشر نسخة أقدم من المنشورة.
+      - name: Publish in-app updates
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for FL in tv phone; do
+            (
+            set -e
+            OUT=KeyboardM92/app/build/outputs/apk/$FL/debug
+            TAG=$FL-latest
+            NAME=AxoraKeyM92.apk
+            [ "$FL" = tv ] && NAME=AxoraKeyM92-TV.apk
+            mkdir -p /tmp/rel/$FL
+            cp "$OUT/app-$FL-debug.apk" /tmp/rel/$FL/$NAME
+            VC=$(jq -r '.elements[0].versionCode // empty' "$OUT/output-metadata.json" 2>/dev/null || true)
+            VN=$(jq -r '.elements[0].versionName // empty' "$OUT/output-metadata.json" 2>/dev/null || true)
+            [ -n "$VC" ] || VC=$((100 + GITHUB_RUN_NUMBER))
+            [ -n "$VN" ] || VN=3.5
+            CUR=$(gh release download $TAG -p latest.json -O - 2>/dev/null | jq -r '.versionCode // 0' 2>/dev/null || echo 0)
+            if [ "${CUR:-0}" -ge "$VC" ]; then
+              echo "$FL: build $CUR already published - skipping"
+              exit 0
+            fi
+            SHA=$(sha256sum /tmp/rel/$FL/$NAME | cut -d' ' -f1)
+            SIZE=$(stat -c %s /tmp/rel/$FL/$NAME)
+            jq -n --argjson vc "$VC" --arg vn "$VN" --arg apk "$NAME" --arg sha "$SHA" --argjson size "$SIZE" --arg commit "${GITHUB_SHA::7}" \
+              '{versionCode:$vc, versionName:$vn, apk:$apk, size:$size, sha256:$sha, commit:$commit}' > /tmp/rel/$FL/latest.json
+            cat /tmp/rel/$FL/latest.json
+            gh release view $TAG >/dev/null 2>&1 || gh release create $TAG --target "$GITHUB_SHA" --latest=false \
+              --title "M92 $FL - latest build" --notes "Automatic build used by the in-app update button."
+            gh release upload $TAG /tmp/rel/$FL/$NAME --clobber
+            gh release upload $TAG /tmp/rel/$FL/latest.json --clobber
+            gh release edit $TAG --notes "Build $VC ($VN) from commit ${GITHUB_SHA::7}"
+            ) || echo "publish $FL failed"
+          done
