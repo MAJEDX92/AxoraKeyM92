@@ -259,7 +259,7 @@ object ToolIcons {
 
         fun transCheck() {
             rr(-41f, -36f, 5f, 8f, 8f, 4f)
-            tx("a", -18f, -14f, 28f)
+            tx("أ", -18f, -14f, 28f)   // تغيير a إلى أ (عربي)
             path.reset()
             path.moveTo(-2f, -34f); path.cubicTo(30f, -38f, 40f, -14f, 30f, 6f)
             st(3.6f); c.drawPath(path, p)

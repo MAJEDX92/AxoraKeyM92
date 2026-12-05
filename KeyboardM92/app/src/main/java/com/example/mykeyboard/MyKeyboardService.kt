@@ -610,8 +610,8 @@ class MyKeyboardService : InputMethodService() {
     }
 
     private fun calSize(cal: Int): Float = when (cal) {
-        1 -> calib("ض", 67f, 0f)
-        2 -> calib("q", 31f, 46f)
+        1 -> calib("ض", 73f, 0f)   // تكبير أيقونة الحرف العربي
+        2 -> calib("q", 34f, 50f)   // تكبير أيقونة الحرف اللاتيني
         3 -> calib("5", 33f, 47f)
         4 -> calib("0", 32f, 45f)
         6 -> calib("Termux", 137f, 31f)
@@ -1081,7 +1081,9 @@ class MyKeyboardService : InputMethodService() {
         }
         add("calc", Key(kind = kBar, icon = icCalc) { go(Mode.CALC) })
         if (!isTv) add("gif", Key(kind = kBar, icon = icGif) { openGif() })
-        add("emoji", Key(kind = kBar, icon = icSmile) { go(if (mode == Mode.EMOJI) Mode.LETTERS else Mode.EMOJI) })
+        // إخفاء زر الإيموجي أثناء الكتابة (عند وجود نص قبل المؤشر)
+        val hasTyping = currentInputConnection?.getTextBeforeCursor(1, 0)?.isNotEmpty() == true
+        if (!hasTyping) add("emoji", Key(kind = kBar, icon = icSmile) { go(if (mode == Mode.EMOJI) Mode.LETTERS else Mode.EMOJI) })
         add("trans", if (translating) Key(kind = kBar, icon = icTrActive) { closeTranslate() }
         else Key(kind = kBar, icon = icTrans) { openTranslate() })
         add("clip", Key(kind = kBar, icon = icClip) { go(Mode.CLIP) })
@@ -2708,7 +2710,7 @@ class MyKeyboardService : InputMethodService() {
             val list = byLen[len] ?: continue
             for (idx in list.indices) {
                 // حدّ زمني: لا نؤخّر الكتابة أكثر من ثوانٍ قليلة من الملّي ثانية في البحث عن تصحيح
-                if ((idx and 127) == 127 && SystemClock.uptimeMillis() - t0 > 9L) break@outer
+                if ((idx and 127) == 127 && SystemClock.uptimeMillis() - t0 > 18L) break@outer
                 val pr = list[idx]
                 val nc = pr.first
                 val cand = pr.second
@@ -2741,14 +2743,13 @@ class MyKeyboardService : InputMethodService() {
             v == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS || v == InputType.TYPE_TEXT_VARIATION_FILTER) return
         val ic = currentInputConnection ?: return
         val w = currentWord()
-        // تصحيح محافظ: لا نغيّر كلمة قصيرة، ولا كلمة كتبتها من قبل، ولا نستبدل إلا بكلمة شائعة جدًا
+        // تصحيح تلقائي: لا نغيّر كلمة قصيرة أو كلمة كتبتها من قبل
         if (w.length < 3 || isKnown(w)) return
         val key = if (isArabic(w)) w else w.lowercase()
         if ((learned[key] ?: 0) >= 1) return
         val best = corrections(w, 1).firstOrNull() ?: return
-        val top = if (isArabic(w)) topAr else topEn
-        if (best.first.lowercase() !in top) return
-        if (best.second > 1 || (best.second == 1 && w.length < 4)) return
+        // نسمح بالتصحيح إذا كانت مسافة المحرر 1 فقط (خطأ إملائي واحد)
+        if (best.second > 1) return
         val fixed = matchCase(w, best.first)
         ic.beginBatchEdit()
         ic.deleteSurroundingText(w.length, 0)
@@ -3563,7 +3564,7 @@ class MyKeyboardService : InputMethodService() {
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length })
             .map { it.key }
             .filter { it != cur }
-            .take(3)
+            .take(5)   // عرض 5 اقتراحات بدلاً من 3
             .toMutableList()
         if (cur.isNotEmpty() && cur[0].isUpperCase()) {
             for (k in words.indices) words[k] = words[k].replaceFirstChar { it.uppercaseChar() }
@@ -4483,9 +4484,7 @@ class MyKeyboardService : InputMethodService() {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(text.trim())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (e: Throwable) { showStatus("تعذّر فتح الرابط") }
         })
-        items.add("ترجمة" to {
-            if (!isTv && text.length > 160 && canOverlay()) showTrBubble(text) else openTranslateWith(text)
-        })
+        // تمت إزالة زر "ترجمة" من القائمة المنبثقة للحافظة
         if (clipTab == 1) items.add("حذف" to {
             phrases.remove(text)
             saveList("phrases", phrases)
@@ -4610,9 +4609,9 @@ class MyKeyboardService : InputMethodService() {
         // أكواد التحقق (4 إلى 8 أرقام) لا تُحفظ في سجل الحافظة حمايةً لحسابك
         if (Regex("\\d{4,8}").matches(t.trim())) return
         clips.remove(t)
-        val lastPinIdx = clips.indexOfLast { it in pins }
-        val insertIdx = if (lastPinIdx >= 0) lastPinIdx + 1 else 0
-        clips.add(insertIdx, t)
+        // الكلمة الجديدة تُضاف في أول القائمة (قبل المثبّتات)،
+        // والكلمة التي تليها ستظهر تحت آخر مثبّت
+        clips.add(0, t)
         var i = clips.size - 1
         while (clips.size > 40 && i >= 0) {
             if (clips[i] !in pins) dropClipFile(clips.removeAt(i))
