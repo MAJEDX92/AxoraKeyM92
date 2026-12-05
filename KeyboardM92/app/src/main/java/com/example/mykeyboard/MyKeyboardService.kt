@@ -1108,7 +1108,7 @@ class MyKeyboardService : InputMethodService() {
         val items = listOf("لصق" to android.R.id.paste, "نسخ" to android.R.id.copy,
             "قص" to android.R.id.cut, "تحديد الكل" to android.R.id.selectAll)
         bar.addView(View(this), lp(0.2f))
-        for ((name, id) in items.reversed()) {
+        for ((name, id) in items) {   // ترتيب: لصق، نسخ، قص، تحديد الكل
             bar.addView(Key(name, kind = kPlain, ts = 0.048f, tint = cAccent) {
                 contextAction(id)
                 if (id == android.R.id.copy) showStatus("تم النسخ ✓")
@@ -3835,7 +3835,7 @@ class MyKeyboardService : InputMethodService() {
     }
 
     private fun lettersBottom(): LinearLayout {
-        val k1 = Key(if (isAr) "@؟!" else "@?!", kind = kFn, ts = 0.033f) { go(Mode.SYM1) }
+        val k1 = Key(if (isAr) "؟!" else "?!", kind = kFn, ts = 0.038f) { go(Mode.SYM1) }
         val k2 = Key("123", kind = kFn, ts = 0.040f, hint = if (isTv) null else if (isAr) "✎☺" else "☺", hintCenter = true) {
             go(Mode.NUMPAD)
         }.also { k -> k.onLong = { go(Mode.EMOJI) } }
@@ -3864,7 +3864,7 @@ class MyKeyboardService : InputMethodService() {
         val box = newRow(total)
 
         val left = vCol()
-        val ops = if (isPhoneField()) listOf("+", "*", "#", ",", "-") else listOf(if (isAr) "٪" else "%", "_", "#", "@", "+", "-")
+        val ops = if (isPhoneField()) listOf("+", "*", "#", ",") else listOf(if (isAr) "٪" else "%", "_", "#", "@")
         for (s in ops) {
             left.addView(Key(s, kind = kLine, ts = 0.038f) { type(s) }, lpV(1f))
         }
@@ -3886,7 +3886,7 @@ class MyKeyboardService : InputMethodService() {
         val last = numpadHRow()
         last.addView(Key(kind = kRound, icon = icReturn) { go(Mode.LETTERS) }, lp(1f))
         last.addView(digitKey('0'), lp(1f))
-        last.addView(Key(if (isAr) "@؟!" else "@?!", kind = kFn, ts = 0.040f) { go(Mode.SYM1) }, lp(1f))
+        last.addView(Key(if (isAr) "؟!" else "?!", kind = kFn, ts = 0.044f) { go(Mode.SYM1) }, lp(1f))
         addView(last, lpV(1f))
     }
 
@@ -3912,7 +3912,8 @@ class MyKeyboardService : InputMethodService() {
         if (isNumField()) return Key(d.toString(), cal = 3) { type(d.toString()) }
         val s = if (numAr) arDigits[d - '0'].toString() else d.toString()
         val other = if (numAr) d.toString() else arDigits[d - '0'].toString()
-        return Key(s, cal = 3, alts = listOf(other)) { type(s) }
+        // الضغط المطول على أرقام عربية يُظهر الرقم الإنجليزي (والعكس)
+        return Key(s, cal = 3, hint = other, alts = listOf(other)) { type(s) }
     }
 
     // ================= الرموز =================
@@ -3937,12 +3938,12 @@ class MyKeyboardService : InputMethodService() {
         )
         content.addView(symBottom(
             symBottomKey(if (isAr) "،" else ",", ts = 0.048f, kind = kPill),
-            symBottomKey(".", ts = 0.048f, kind = kPill)
+            symBottomKey(if (isAr) "؟" else "?", ts = 0.048f, kind = kPill) // استبدال "." بـ "؟"
         ))
     }
 
     private fun buildSym2() {
-        symRow(listOf("£", "€", "ج.م", "`", "√", "π", "÷", "×", "=", "|"))
+        symRow(listOf("£", "€", "ج.م", "`", "√", "π", "÷", "=", "|"))  // تمت إزالة "×"
         symTabRow(listOf("^", "°", "{", "}", "[", "]", "<", ">", "\\"))
         symActionRow(
             toggleLabel = if (isAr) "؟١٢٣" else "?123",
