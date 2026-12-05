@@ -1065,7 +1065,7 @@ class MainActivity : AppCompatActivity() {
         inner.setPadding(dp(10), dp(16), dp(10), dp(12))
         val face = Fonts.face(this, i)
         val big = TextView(this)
-        big.text = "KeyboardM92"
+        big.text = if (isTv) "AxoraKeyTVM92" else "AxoraKeyM92"
         big.typeface = face
         big.textSize = 19f
         big.setTextColor(Color.rgb(20, 22, 26))

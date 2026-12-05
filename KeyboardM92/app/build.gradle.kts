@@ -25,7 +25,7 @@ android {
             if (ciRunP != null) versionCode = 100 + ciRunP
             dimension = "device"
             buildConfigField("boolean", "IS_TV", "false")
-            manifestPlaceholders["appLabel"] = "AxoraKey M92"
+            manifestPlaceholders["appLabel"] = "AxoraKeyM92"
         }
         create("tv") {
             dimension = "device"
@@ -33,7 +33,7 @@ android {
             applicationId = "com.example.keyboardtvm92"
             versionNameSuffix = "-tv"
             buildConfigField("boolean", "IS_TV", "true")
-            manifestPlaceholders["appLabel"] = "AxoraKey TV M92"
+            manifestPlaceholders["appLabel"] = "AxoraKeyTVM92"
             // التلفاز فقط: رقم الإصدار يزيد وحده مع كل بناء على GitHub، فيعرف زر «تحديث التطبيق» أن هناك نسخة أحدث
             val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
             if (ciRun != null) versionCode = 100 + ciRun
