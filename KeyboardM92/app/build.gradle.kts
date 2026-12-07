@@ -14,6 +14,14 @@ android {
         versionCode = 29
         versionName = "3.5"
         buildConfigField("String", "GIPHY_KEY", "\"" + (System.getenv("GIPHY_KEY") ?: "") + "\"")
+
+        // مترجم ML Kit يحمل libtranslate_jni.so لأربع معماريات = ٦٠ ميغا من أصل ٦٨.
+        // الجوال و Google TV كلاهما ARM، فنسختا x86 و x86_64 (٣٣ ميغا) تُنزَّل ولا تُستخدم أبدًا
+        // فتُبطئ التنزيل والتثبيت. نُبقي ARM فقط: ٦٤-بت للأجهزة الحديثة و٣٢-بت للقديمة.
+        // (يعني أن النسخة لم تعد تعمل على محاكي x86 — لا حاسب هنا أصلًا)
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     // نسختان: الجوال، وتلفزيون Google TV (تطبيق مستقل)
