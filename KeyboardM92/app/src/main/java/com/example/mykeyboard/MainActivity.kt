@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        TvLog.install(this)   // التلفاز فقط: يسجّل آخر انهيار ليظهر في هذه الشاشة
+        TvLog.install(this)   // يسجّل آخر انهيار ليظهر في هذه الشاشة (جوال وتلفاز)
         d = resources.displayMetrics.density
         prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
         window.statusBarColor = Ui.BASE
@@ -569,8 +569,8 @@ class MainActivity : AppCompatActivity() {
 
         // التلفاز: زر «تحديث التطبيق» (بحث وتنزيل وتثبيت بضغطة واحدة)
 
-        // التلفاز: آخر عطل مسجّل (إن وُجد) ليُصوَّر ويُرسَل للمطوّر بدل تخمين السبب
-        if (isTv) safe { crashSection(col) }
+        // آخر الأعطال المسجّلة (إن وُجدت) لتُصوَّر وتُرسَل للمطوّر بدل تخمين السبب — جوال وتلفاز
+        safe { crashSection(col) }
 
         // «تحديث التطبيق» في آخر الواجهة
         safe { updateSection(col) }
@@ -1493,7 +1493,7 @@ class MainActivity : AppCompatActivity() {
     // التلفاز: آخر عطل سجّله التطبيق (تظهر البطاقة فقط إن حدث عطل) ليُصوَّر ويُرسَل بدل تخمين السبب
     private fun crashSection(col: LinearLayout) {
         val log = TvLog.last(this) ?: return
-        val lab = sectionLabel("آخر عطل مسجّل · صوّر الشاشة وأرسلها")
+        val lab = sectionLabel("آخر الأعطال المسجّلة · انسخها وأرسلها للمطوّر")
         col.addView(lab, lp(MATCH, WRAP))
         val c = card()
         c.setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -1501,11 +1501,32 @@ class MainActivity : AppCompatActivity() {
         tx.text = log
         tx.textSize = 11f
         tx.setTextColor(Ui.SUB)
-        tx.maxLines = 16
+        tx.maxLines = 60
         tx.ellipsize = android.text.TextUtils.TruncateAt.END
         tx.textDirection = View.TEXT_DIRECTION_LTR
         tx.gravity = Gravity.START
+        tx.setTextIsSelectable(true)
         c.addView(tx, lp(MATCH, WRAP))
+        // الجوال بلا حاسب: النسخ أسهل من تصوير عدة شاشات
+        val cp = TextView(this)
+        cp.text = "نسخ السجل"
+        cp.textSize = 14f
+        cp.typeface = medium()
+        cp.setTextColor(Ui.CYAN)
+        cp.gravity = Gravity.CENTER
+        cp.setPadding(dp(8), dp(10), dp(8), dp(10))
+        cp.background = pressBg()
+        cp.isClickable = true
+        cp.isFocusable = true
+        cp.setOnClickListener {
+            try {
+                val clip = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                clip.setPrimaryClip(android.content.ClipData.newPlainText("AxoraKey log", log))
+                toast("نُسخ السجل")
+            } catch (e: Throwable) { toast("تعذّر النسخ") }
+        }
+        c.addView(cp, lp(MATCH, WRAP, 0, dp(10), 0, 0))
         val clr = TextView(this)
         clr.text = "مسح السجل"
         clr.textSize = 14f

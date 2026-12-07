@@ -648,23 +648,35 @@ class MyKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        TvLog.install(this)   // التلفاز فقط: يسجّل آخر انهيار ليظهر في الشاشة الرئيسية
-        isAr = prefs.getBoolean("ar", true)
-        clipLock = prefs.getBoolean("clipLock", false)
-        loadList("clips", clips)
-        val p = mutableListOf<String>()
-        loadList("pins", p)
-        pins.addAll(p)
-        if (prefs.contains("phrases")) loadList("phrases", phrases)
-        else phrases.addAll(listOf("السلام عليكم ورحمة الله وبركاته", "تم ✅", "أبشر", "الله يعطيك العافية"))
-        loadWords()
-        loadList("recentEmojis", recentEmojis)
-        if (recentEmojis.isNotEmpty()) emojiCat = 0
-        lastClipSeen = try { clipText() } catch (e: Throwable) { "" }
-        cm.addPrimaryClipChangedListener(clipListener)
-        prefs.registerOnSharedPreferenceChangeListener(extListener)
-        loadBigDicts()
-        watchShots()
+        TvLog.install(this)   // يسجّل آخر انهيار ليظهر في الشاشة الرئيسية
+        // كل خطوة محمية وحدها: بيانات محفوظة تالفة لا يجوز أن تمنع اللوحة من العمل أصلًا
+        step("ar") { isAr = prefs.getBoolean("ar", true) }
+        step("clipLock") { clipLock = prefs.getBoolean("clipLock", false) }
+        step("clips") { loadList("clips", clips) }
+        step("pins") {
+            val p = mutableListOf<String>()
+            loadList("pins", p)
+            pins.addAll(p)
+        }
+        step("phrases") {
+            if (prefs.contains("phrases")) loadList("phrases", phrases)
+            else phrases.addAll(listOf("السلام عليكم ورحمة الله وبركاته", "تم ✅", "أبشر", "الله يعطيك العافية"))
+        }
+        step("words") { loadWords() }
+        step("emojis") {
+            loadList("recentEmojis", recentEmojis)
+            if (recentEmojis.isNotEmpty()) emojiCat = 0
+        }
+        step("clipSeen") { lastClipSeen = clipText() }
+        step("clipListener") { cm.addPrimaryClipChangedListener(clipListener) }
+        step("prefsListener") { prefs.registerOnSharedPreferenceChangeListener(extListener) }
+        step("bigDicts") { loadBigDicts() }
+        step("watchShots") { watchShots() }
+    }
+
+    /** ينفّذ خطوة تهيئة ويسجّل خطأها بدل أن يُسقط الخدمة */
+    private inline fun step(name: String, body: () -> Unit) {
+        try { body() } catch (t: Throwable) { TvLog.note(this, "تهيئة: $name", t) }
     }
 
     private fun onExternalPrefs() {
@@ -673,15 +685,64 @@ class MyKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
-        aiCall?.cancel()
-        mainH.removeCallbacks(aiFlush)
-        hideTrBubble()
-        hidePill()
-        shotObserver?.let { try { contentResolver.unregisterContentObserver(it) } catch (e: Throwable) { } }
-        cm.removePrimaryClipChangedListener(clipListener)
-        try { prefs.unregisterOnSharedPreferenceChangeListener(extListener) } catch (e: Throwable) { }
-        for (t in translators.values) t.close()
+        step("aiCancel") { aiCall?.cancel() }
+        step("removeAiFlush") { mainH.removeCallbacks(aiFlush) }
+        step("hideTrBubble") { hideTrBubble() }
+        step("hidePill") { hidePill() }
+        step("unregisterShots") {
+            shotObserver?.let { contentResolver.unregisterContentObserver(it) }
+            shotObserver = null
+        }
+        step("removeClipListener") { cm.removePrimaryClipChangedListener(clipListener) }
+        step("removePrefsListener") { prefs.unregisterOnSharedPreferenceChangeListener(extListener) }
+        step("closeTranslators") { for (t in translators.values) t.close() }
+        // بدون هذا تتسرّب ٥ خيوط في كل مرة تُعاد تهيئة اللوحة (تبديل لوحة أو تغيير إعداد)
+        step("shutdownPools") {
+            shotExec.shutdownNow()
+            gifPool.shutdownNow()
+        }
+        step("trimCaches") { trimCaches(hard = true) }
         super.onDestroy()
+    }
+
+    /**
+     * يفرّغ كاشات الذاكرة.
+     * hard = اللوحة تُغلق أو النظام يطلب ذاكرة بإلحاح → نُفرّغ كل شيء.
+     * غير ذلك = الحقل أُغلق → نُصغّر فقط، حتى لا يُعاد تنزيل GIF في كل مرة.
+     */
+    private fun trimCaches(hard: Boolean) {
+        try {
+            gifWaiting.clear()
+            gifLoading.clear()
+            if (hard) {
+                gifBytes.clear()
+                thumbs.clear()
+                bgBitmap = null
+            } else {
+                // الأقدم استخدامًا أولًا (كلا الكاشين accessOrder = true)
+                var g = 0
+                while (gifCacheBytes > 4L * 1024 * 1024 && gifBytes.isNotEmpty() && g++ < 512) {
+                    val k = gifBytes.keys.firstOrNull() ?: break
+                    gifBytes.remove(k)
+                }
+                var n = 0
+                while (thumbs.size > 8 && n++ < 512) {
+                    val k = thumbs.keys.firstOrNull() ?: break
+                    thumbs.remove(k)
+                }
+            }
+        } catch (t: Throwable) { }
+    }
+
+    // النظام يطلب ذاكرة: نُفرّغ الكاشات قبل أن يقتل عملية اللوحة
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        trimCaches(hard = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimCaches(hard = true)
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -706,8 +767,8 @@ class MyKeyboardService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        loadPrefs()
-        if (bgBitmap == null) bgBitmap = loadBg()
+        step("loadPrefs") { loadPrefs() }
+        step("loadBg") { if (bgBitmap == null) bgBitmap = loadBg() }
         val root = BgLayout().apply {
             bmp = bgBitmap
             orientation = LinearLayout.VERTICAL
@@ -783,6 +844,23 @@ class MyKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        try {
+            startInputInner(info, restarting)
+        } catch (t: Throwable) {
+            TvLog.note(this, "خطأ فتح الحقل", t)
+            // نرجع لحالة نظيفة ونرسم لوحة الحروف بدل أن تبقى اللوحة فارغة أو تنهار
+            try {
+                mode = Mode.LETTERS
+                translating = false
+                emoSearch = false
+                gifSearch = false
+                page = ""
+                if (::content.isInitialized) render()
+            } catch (t2: Throwable) { }
+        }
+    }
+
+    private fun startInputInner(info: EditorInfo?, restarting: Boolean) {
         watchShots()
         hidePill()
         loadPrefs()
@@ -814,15 +892,21 @@ class MyKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        popup?.dismiss()
-        mode = Mode.LETTERS
-        shift = 0
-        translating = false
-        langPick = 0
-        emoSearch = false
-        page = ""
-        aiClose(false)
-        if (::status.isInitialized) status.removeCallbacks(trRun)
+        try {
+            popup?.dismiss()
+            mode = Mode.LETTERS
+            shift = 0
+            translating = false
+            langPick = 0
+            emoSearch = false
+            page = ""
+            aiClose(false)
+            if (::status.isInitialized) status.removeCallbacks(trRun)
+            // الحقل أُغلق: نُفرغ ما لا يُحتاج حتى لا تكبر ذاكرة اللوحة بين الاستخدامات
+            trimCaches(hard = false)
+        } catch (t: Throwable) {
+            TvLog.note(this, "خطأ إغلاق الحقل", t)
+        }
         super.onFinishInputView(finishingInput)
     }
 
@@ -832,7 +916,7 @@ class MyKeyboardService : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         if (mode == Mode.LETTERS && !translating && !aiActive()) {
-            refreshTop()
+            refreshTop()   // محمي داخليًا
         }
     }
 
@@ -991,7 +1075,25 @@ class MyKeyboardService : InputMethodService() {
         render()
     }
 
+    // يُستدعى مع كل ضغطة زر وكل حركة مؤشّر: خطأ واحد هنا كان يُسقط اللوحة أثناء الكتابة
     private fun refreshTop() {
+        try {
+            refreshTopInner()
+        } catch (t: Throwable) {
+            TvLog.note(this, "خطأ الشريط العلوي", t)
+            // نعود لشريط آمن بلا اقتراحات بدل أن تنهار اللوحة
+            try {
+                sugg = emptyList()
+                snipHit = null
+                if (::toolbarBox.isInitialized) {
+                    toolbarBox.removeAllViews()
+                    toolbarBox.addView(if (!toolbarOn) miniBar() else toolbar())
+                }
+            } catch (t2: Throwable) { }
+        }
+    }
+
+    private fun refreshTopInner() {
         if (!::toolbarBox.isInitialized) return
         if (mode == Mode.CALC || mode == Mode.CLIP) return
         sugg = if (mode == Mode.LETTERS && !translating && !emoSearch && !aiActive() && sugOn && !isPassword()) candidates() else emptyList()
@@ -2617,11 +2719,15 @@ class MyKeyboardService : InputMethodService() {
 
     private fun loadBigDicts() {
         Thread {
+          try {
+            var miss = ""
             fun read(name: String): List<String> = try {
                 assets.open(name).bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() }
-            } catch (e: Throwable) { emptyList() }
+            } catch (e: Throwable) { miss += " $name"; emptyList() }
             val a = read("dict_ar.txt")
             val e = read("dict_en.txt")
+            // كان الفشل صامتًا: بلا هذين الملفين تعمل الاقتراحات من القائمة المدمجة الصغيرة فقط
+            if (miss.isNotEmpty()) TvLog.note(this, "القاموس الكبير مفقود:$miss", IllegalStateException(miss.trim()))
             bigAr = a
             bigEn = e
             topAr = (arWords + a.take(8000)).toHashSet()
@@ -2642,6 +2748,10 @@ class MyKeyboardService : InputMethodService() {
             lenEn = byLen(enWords + e)
             knownAr = (a + arWords).toHashSet()
             knownEn = (e + enWords).map { it.lowercase() }.toHashSet()
+          } catch (t: Throwable) {
+            // قاموس تالف أو ذاكرة ضيقة: نكمل بالقائمة المدمجة بدل أن ينهار الخيط
+            TvLog.note(this, "خطأ تحميل القاموس", t)
+          }
         }.start()
     }
 
@@ -2892,7 +3002,8 @@ class MyKeyboardService : InputMethodService() {
     }
 
     private fun checkShot() {
-        shotExec.execute {
+        if (shotExec.isShutdown) return
+        try { shotExec.execute {
             try {
                 val col = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                 val proj = arrayOf(
@@ -2924,13 +3035,22 @@ class MyKeyboardService : InputMethodService() {
                     }
                 }
             } catch (e: Throwable) { }
-        }
+        } } catch (e: Throwable) { }   // الطابور أُوقف أثناء إغلاق اللوحة
     }
 
     // قص شريط الحالة العلوي وشريط التنقل السفلي من لقطة الشاشة
     private fun cropBars(f: File) {
         try {
-            val bmp = BitmapFactory.decodeFile(f.absolutePath) ?: return
+            // لقطة 1440×3200 بالدقّة الكاملة = ١٨ ميغا، والقصّ ينسخها فتصبح ٣٦ ميغا في لحظة.
+            // نقيس أولًا ونصغّر إلى ما لا يزيد عن ١٦٠٠ بكسل طولًا — يكفي للحافظة بفارق كبير.
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.absolutePath, o)
+            if (o.outHeight <= 0 || o.outWidth <= 0) return
+            var s = 1
+            while (o.outHeight / (s * 2) >= 1600) s *= 2
+            val bmp = BitmapFactory.decodeFile(
+                f.absolutePath, BitmapFactory.Options().apply { inSampleSize = s }
+            ) ?: return
             val dm = android.util.DisplayMetrics()
             @Suppress("DEPRECATION")
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(dm)
@@ -3081,8 +3201,29 @@ class MyKeyboardService : InputMethodService() {
     private var gifMsg = ""
     private var gifSearch = false
     private val gifBuf = StringBuilder()
-    private val gifBytes = object : LinkedHashMap<String, ByteArray>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 60
+    // كاش GIF بحدّ بالبايت لا بالعدد: ٦٠ ملفًا كانت تصل إلى ١٠٠ ميغا وتقتل عملية اللوحة
+    private val GIF_CACHE_MAX = 12L * 1024 * 1024   // ١٢ ميغا
+    private var gifCacheBytes = 0L
+    private val gifBytes = object : LinkedHashMap<String, ByteArray>(32, 0.75f, true) {
+        override fun put(key: String, value: ByteArray): ByteArray? {
+            val prev = super.put(key, value)
+            gifCacheBytes += value.size.toLong() - (prev?.size?.toLong() ?: 0L)
+            // الأقدم استخدامًا أولًا (accessOrder = true) حتى ننزل تحت الحد
+            while (gifCacheBytes > GIF_CACHE_MAX && size > 1) {
+                val k = keys.firstOrNull() ?: break
+                super.remove(k)?.let { gifCacheBytes -= it.size.toLong() }
+            }
+            return prev
+        }
+        override fun remove(key: String): ByteArray? {
+            val v = super.remove(key)
+            if (v != null) gifCacheBytes -= v.size.toLong()
+            return v
+        }
+        override fun clear() {
+            super.clear()
+            gifCacheBytes = 0L
+        }
     }
 
     // تحميل صور GIF: 4 في نفس الوقت، وكل صورة تُحمَّل مرة واحدة وتظهر في خانتها الحالية
@@ -3290,17 +3431,19 @@ class MyKeyboardService : InputMethodService() {
         val cached = gifBytes[prev]
         if (cached != null) showGifInto(this, cached) else {
             gifWaiting[prev] = this
-            if (gifLoading.add(prev)) gifPool.execute {
-                val bts = httpBytes(prev)
-                mainH.post {
-                    gifLoading.remove(prev)
-                    val target = gifWaiting.remove(prev)
-                    if (bts != null) {
-                        gifBytes[prev] = bts
-                        if (target != null && mode == Mode.GIF) showGifInto(target, bts)
+            if (!gifPool.isShutdown && gifLoading.add(prev)) try {
+                gifPool.execute {
+                    val bts = httpBytes(prev)
+                    mainH.post {
+                        gifLoading.remove(prev)
+                        val target = gifWaiting.remove(prev)
+                        if (bts != null) {
+                            gifBytes[prev] = bts
+                            if (target != null && mode == Mode.GIF) showGifInto(target, bts)
+                        }
                     }
                 }
-            }
+            } catch (e: Throwable) { gifLoading.remove(prev) }
         }
     }
 
@@ -3435,17 +3578,22 @@ class MyKeyboardService : InputMethodService() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (isTv && isInputViewShown && ::rootView.isInitialized) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> { tvMove(0, -1); return true }
-                KeyEvent.KEYCODE_DPAD_DOWN -> { tvMove(0, 1); return true }
-                KeyEvent.KEYCODE_DPAD_LEFT -> { tvMove(-1, 0); return true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { tvMove(1, 0); return true }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (event.repeatCount == 0) tvPress()
-                    return true
+        try {
+            if (isTv && isInputViewShown && ::rootView.isInitialized) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> { tvMove(0, -1); return true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { tvMove(0, 1); return true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { tvMove(-1, 0); return true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { tvMove(1, 0); return true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (event.repeatCount == 0) tvPress()
+                        return true
+                    }
                 }
             }
+        } catch (t: Throwable) {
+            TvLog.note(this, "خطأ مفتاح الريموت", t)
+            return true
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -5411,9 +5559,15 @@ class MyKeyboardService : InputMethodService() {
     ) : View(this@MyKeyboardService) {
 
         var onLong: (() -> Unit)? = null
+        // كل ضغطة زر تمرّ من هنا: الحماية هنا تحمي مسار الكتابة بالكامل
         fun press() {
-            val tv = onTapV
-            if (tv != null) tv(this) else onTap()
+            try {
+                val tv = onTapV
+                if (tv != null) tv(this) else onTap()
+            } catch (t: Throwable) {
+                TvLog.note(this@MyKeyboardService, "خطأ ضغطة زر: " + label, t)
+                try { showStatus("تعذّر تنفيذ الزر") } catch (t2: Throwable) { }
+            }
         }
         var dragStep: ((Int) -> Unit)? = null
         var dragPx = 11f
@@ -5428,16 +5582,23 @@ class MyKeyboardService : InputMethodService() {
 
         private val longRun = Runnable {
             longDone = true
-            when {
-                alts.size > 1 -> showAlts(this, alts)
-                alts.size == 1 -> type(alts[0])
-                else -> onLong?.invoke()
+            try {
+                when {
+                    alts.size > 1 -> showAlts(this, alts)
+                    alts.size == 1 -> type(alts[0])
+                    else -> onLong?.invoke()
+                }
+            } catch (t: Throwable) {
+                TvLog.note(this@MyKeyboardService, "خطأ ضغطة مطوّلة: " + label, t)
             }
         }
 
         private val repeatRun = object : Runnable {
             override fun run() {
-                onTap()
+                try { onTap() } catch (t: Throwable) {
+                    TvLog.note(this@MyKeyboardService, "خطأ تكرار زر: " + label, t)
+                    return
+                }
                 postDelayed(this, 28)
             }
         }
