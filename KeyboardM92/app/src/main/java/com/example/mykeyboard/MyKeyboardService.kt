@@ -24,6 +24,8 @@ import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
@@ -669,6 +671,11 @@ class MyKeyboardService : InputMethodService() {
         }
         step("clipSeen") { lastClipSeen = clipText() }
         step("clipListener") { cm.addPrimaryClipChangedListener(clipListener) }
+        step("codeReceiver") {
+            val f = IntentFilter("com.example.axoncallm92.OTP_CODE")
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(codeReceiver, f, Context.RECEIVER_EXPORTED)
+            else registerReceiver(codeReceiver, f)
+        }
         step("prefsListener") { prefs.registerOnSharedPreferenceChangeListener(extListener) }
         step("bigDicts") { loadBigDicts() }
         step("watchShots") { watchShots() }
@@ -694,6 +701,7 @@ class MyKeyboardService : InputMethodService() {
             shotObserver = null
         }
         step("removeClipListener") { cm.removePrimaryClipChangedListener(clipListener) }
+        step("removeCodeReceiver") { runCatching { unregisterReceiver(codeReceiver) } }
         step("removePrefsListener") { prefs.unregisterOnSharedPreferenceChangeListener(extListener) }
         step("closeTranslators") { for (t in translators.values) t.close() }
         // بدون هذا تتسرّب ٥ خيوط في كل مرة تُعاد تهيئة اللوحة (تبديل لوحة أو تغيير إعداد)
@@ -1112,6 +1120,8 @@ class MyKeyboardService : InputMethodService() {
             mode == Mode.GIF -> {}
             gifSearch && mode == Mode.LETTERS -> toolbarBox.addView(gifSearchBar())
             emoSearch && mode == Mode.LETTERS -> toolbarBox.addView(emojiSearchBar())
+            codeChipActive() && mode == Mode.LETTERS && !translating && !aiActive() && !emoSearch && !gifSearch ->
+                toolbarBox.addView(codeBar())
             sugg.isNotEmpty() || snipHit != null -> toolbarBox.addView(suggestionBar())
             mode == Mode.LETTERS && !translating && !aiActive() && clipChipActive() -> toolbarBox.addView(clipBar())
             !toolbarOn -> toolbarBox.addView(miniBar())
@@ -2164,6 +2174,8 @@ class MyKeyboardService : InputMethodService() {
         val t = clipText()
         if (t.startsWith("content://")) return
         lastClipSeen = t
+        // رمز تحقق منسوخ (من AxonCall أو من أي تطبيق رسائل): يظهر فوق اللوحة بضغطة واحدة
+        otpFrom(t)?.let { noteCode(it, "") }
         addClip(t)
         if (!autoTr || t.isBlank()) return
         if (SystemClock.uptimeMillis() - ownClip < 1200L) return
@@ -2686,6 +2698,75 @@ class MyKeyboardService : InputMethodService() {
     private var clipChipAt = 0L
 
     private fun clipChipActive() = false
+
+    // ================= رمز التحقق من الرسائل (AxonCall أو الحافظة) =================
+
+    private var codeChip: String? = null
+    private var codeChipAt = 0L
+    private var codeFrom = ""
+
+    private val codeWords = listOf(
+        "رمز", "كود", "الرمز", "التحقق", "تحقق", "المرور", "تفعيل", "الدخول",
+        "otp", "code", "verification", "verify", "pin", "password", "one-time", "2fa"
+    )
+
+    /** يستخرج رمز تحقق من نص: إما أرقام وحدها، أو أرقام قرب كلمة "رمز" */
+    private fun otpFrom(text: String): String? {
+        val s = text.trim()
+        if (s.isEmpty()) return null
+        if (s.length in 4..8 && s.all { it.isDigit() }) return s
+        val lower = s.lowercase()
+        if (codeWords.none { lower.contains(it) }) return null
+        val m = Regex("""(?<![\d.,])\d{4,8}(?![\d.,])""").findAll(s).toList()
+        if (m.isEmpty()) return null
+        val anchor = codeWords.mapNotNull { w -> lower.indexOf(w).takeIf { it >= 0 } }.minOrNull() ?: 0
+        return m.minByOrNull { kotlin.math.abs(it.range.first - anchor) }?.value
+    }
+
+    private fun noteCode(code: String, from: String) {
+        codeChip = code
+        codeFrom = from
+        codeChipAt = SystemClock.uptimeMillis()
+        if (isInputViewShown && ::toolbarBox.isInitialized) mainH.post { refreshTop() }
+    }
+
+    /** الرمز صالح للعرض خمس دقائق من وصوله */
+    private fun codeChipActive(): Boolean {
+        val c = codeChip ?: return false
+        if (c.isEmpty()) return false
+        if (SystemClock.uptimeMillis() - codeChipAt > 5 * 60_000L) { codeChip = null; return false }
+        return true
+    }
+
+    /** يستقبل الرمز من AxonCall فور وصول الرسالة، حتى واللوحة مخفية */
+    private val codeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            val code = i?.getStringExtra("code").orEmpty()
+            if (code.length in 4..8 && code.all { it.isDigit() }) {
+                noteCode(code, i?.getStringExtra("from").orEmpty())
+            }
+        }
+    }
+
+    private fun codeBar(): LinearLayout {
+        val code = codeChip.orEmpty()
+        val bar = barBase()
+        bar.addView(View(this), lp(0.25f))
+        val label = if (codeFrom.isBlank()) "رمز التحقق" else "رمز ${codeFrom.take(14)}"
+        bar.addView(Key(label, kind = kPlain, ts = 0.040f) { }, lp(2.0f))
+        bar.addView(View(this).apply { setBackgroundColor(withA(cAccent, 120)) },
+            LinearLayout.LayoutParams(dp(1), (barPx() * 0.5f).toInt()).apply { gravity = Gravity.CENTER_VERTICAL })
+        bar.addView(Key(code, kind = kPlain, ts = 0.058f, tint = cAccent) {
+            insertText(code)
+            codeChip = null
+            refreshTop()
+        }, lp(2.2f))
+        bar.addView(Key("✕", kind = kPlain, ts = 0.045f) {
+            codeChip = null
+            refreshTop()
+        }, lp(0.7f))
+        return bar
+    }
 
     private fun clipBar(): LinearLayout {
         val t = clipChip
