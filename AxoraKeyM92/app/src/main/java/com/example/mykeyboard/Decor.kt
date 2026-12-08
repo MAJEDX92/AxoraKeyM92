@@ -107,7 +107,7 @@ object Decor {
 
     /** قائمة (اسم الشكل ← النص الناتج) مناسبة لنوع النص. */
     fun variants(src: String): List<Pair<String, String>> {
-        val s = src.trim().ifEmpty { "KeyboardM92" }
+        val s = src.trim().ifEmpty { "AxoraKeyM92" }
         val out = ArrayList<Pair<String, String>>()
         if (hasArabic(s)) {
             out.add("تطويل" to kashida(s, 2))

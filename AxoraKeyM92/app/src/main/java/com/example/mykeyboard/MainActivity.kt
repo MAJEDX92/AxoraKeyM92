@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
         steps.add(Step(
             "فعّل لوحة المفاتيح",
             if (isTv) "الإعدادات ← النظام ← لوحة المفاتيح ← إدارة لوحات المفاتيح ← فعّل M92"
-            else "أضف KeyboardM92 إلى لوحات الكتابة في جوالك",
+            else "أضف AxoraKeyM92 إلى لوحات الكتابة في جوالك",
             "تفعيل", "مفعّلة", "فعّل لوحة المفاتيح", false, { imeEnabled() }, { openEnable() }
         ))
         steps.add(Step(
@@ -198,7 +198,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Throwable) {
             toast(
                 if (isTv) "افتح الإعدادات ← النظام ← لوحة المفاتيح ← إدارة لوحات المفاتيح وفعّل M92"
-                else "افتح إعدادات الجوال ثم لوحة المفاتيح وفعّل KeyboardM92"
+                else "افتح إعدادات الجوال ثم لوحة المفاتيح وفعّل AxoraKeyM92"
             )
         }
     }
@@ -1031,7 +1031,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- الخطوط (بطاقات بيضاء، كل خط يكتب اسم KeyboardM92) ----------
+    // ---------- الخطوط (بطاقات بيضاء، كل خط يكتب اسم AxoraKeyM92) ----------
 
     private fun fontsSection(col: LinearLayout) {
         col.addView(sectionLabel("الخطوط"), lp(MATCH, WRAP))

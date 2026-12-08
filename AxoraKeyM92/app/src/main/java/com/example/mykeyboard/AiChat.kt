@@ -220,7 +220,7 @@ object AiChat {
         c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         c.setRequestProperty("Accept", if (r.stream) "text/event-stream" else "application/json")
         c.setRequestProperty("Accept-Encoding", "identity")
-        c.setRequestProperty("User-Agent", "KeyboardM92")
+        c.setRequestProperty("User-Agent", "AxoraKeyM92")
         c.setFixedLengthStreamingMode(bytes.size)
         c.outputStream.use { it.write(bytes) }
         return c

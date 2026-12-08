@@ -14,8 +14,8 @@ jobs:
 
       - name: Add images
         run: |
-          D=KeyboardM92/app/src/main/res/drawable-nodpi
-          M=KeyboardM92/app/src/main/AndroidManifest.xml
+          D=AxoraKeyM92/app/src/main/res/drawable-nodpi
+          M=AxoraKeyM92/app/src/main/AndroidManifest.xml
           mkdir -p $D
           pick() { ls "$1"/* 2>/dev/null | grep -iE '\.(png|jpe?g|webp)$' | head -n 1; }
           ic=$(pick icon)
@@ -42,7 +42,7 @@ jobs:
 
       - name: Add Kufi font (Reem Kufi, SIL Open Font License)
         run: |
-          A=KeyboardM92/app/src/main/assets
+          A=AxoraKeyM92/app/src/main/assets
           mkdir -p $A
           curl -fsSL -o $A/reemkufi.ttf "https://github.com/google/fonts/raw/main/ofl/reemkufi/ReemKufi%5Bwght%5D.ttf" || echo "::warning::font download failed"
 
@@ -50,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          A=KeyboardM92/app/src/main/assets
+          A=AxoraKeyM92/app/src/main/assets
           mkdir -p $A
           for f in cairo tajawal almarai amiri lalezar changa elmessiri notokufiarabic notonaskharabic rakkas arefruqaa lemonada marhey jomhuria mada blaka harmattan scheherazadenew kufam katibeh readexpro ibmplexsansarabic poppins montserrat oswald playfairdisplay lobster pacifico; do
             url=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/google/fonts/contents/ofl/$f" \
@@ -60,7 +60,7 @@ jobs:
 
       - name: Add word lists (FrequencyWords, CC BY-SA 4.0)
         run: |
-          A=KeyboardM92/app/src/main/assets
+          A=AxoraKeyM92/app/src/main/assets
           mkdir -p $A
           base=https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018
           curl -fsSL $base/ar/ar_50k.txt -o /tmp/ar.txt || echo "::warning::ar list failed"
@@ -80,8 +80,8 @@ jobs:
                   print(dst, len(out))
               except Exception as e:
                   print('skip', src, e)
-          make('/tmp/ar.txt', 'KeyboardM92/app/src/main/assets/dict_ar.txt', r'[\u0621-\u064A]+')
-          make('/tmp/en.txt', 'KeyboardM92/app/src/main/assets/dict_en.txt', r"[a-z']+")
+          make('/tmp/ar.txt', 'AxoraKeyM92/app/src/main/assets/dict_ar.txt', r'[\u0621-\u064A]+')
+          make('/tmp/en.txt', 'AxoraKeyM92/app/src/main/assets/dict_en.txt', r"[a-z']+")
           PY
 
       - name: Signing key
@@ -89,14 +89,14 @@ jobs:
           KS: ${{ secrets.M92_KEYSTORE_B64 }}
         run: |
           if [ -n "$KS" ]; then
-            echo "$KS" | base64 -d > KeyboardM92/app/m92.jks
+            echo "$KS" | base64 -d > AxoraKeyM92/app/m92.jks
             echo "Using fixed M92 signing key"
           else
             echo "::warning::M92_KEYSTORE_B64 secret not set - using a temporary debug key"
           fi
 
       - name: Build APK
-        working-directory: KeyboardM92
+        working-directory: AxoraKeyM92
         env:
           M92_KEY_PASS: ${{ secrets.M92_KEY_PASS }}
           GIPHY_KEY: ${{ secrets.GIPHY_KEY }}
@@ -105,12 +105,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: AxoraKeyM92-phone-apk
-          path: KeyboardM92/app/build/outputs/apk/phone/debug/app-phone-debug.apk
+          path: AxoraKeyM92/app/build/outputs/apk/phone/debug/app-phone-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: AxoraKeyM92-TV-apk
-          path: KeyboardM92/app/build/outputs/apk/tv/debug/app-tv-debug.apk
+          path: AxoraKeyM92/app/build/outputs/apk/tv/debug/app-tv-debug.apk
 
       # ينشر آخر نسخة (تلفاز وجوال) في إصدار GitHub ثابت الوسم (tv-latest / phone-latest) ليحدّث التطبيق نفسه
       # من زر «تحديث التطبيق» بلا تسجيل دخول. يرفع الملف ثم latest.json، ولا ينشر نسخة أقدم من المنشورة.
@@ -123,7 +123,7 @@ jobs:
           for FL in tv phone; do
             (
             set -e
-            OUT=KeyboardM92/app/build/outputs/apk/$FL/debug
+            OUT=AxoraKeyM92/app/build/outputs/apk/$FL/debug
             TAG=$FL-latest
             NAME=AxoraKeyM92.apk
             [ "$FL" = tv ] && NAME=AxoraKeyM92-TV.apk

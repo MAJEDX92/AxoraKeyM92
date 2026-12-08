@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "KeyboardM92"
+rootProject.name = "AxoraKeyM92"
 include(":app")
