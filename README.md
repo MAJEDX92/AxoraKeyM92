@@ -21,7 +21,7 @@ A smart Arabic keyboard with magical glass themes and advanced AI. Phone and Goo
 | النسخة | التنزيل |
 |--------|---------|
 | الجوال | [AxoraKeyM92.apk](https://github.com/MAJEDX92/AxoraKeyM92/releases/download/phone-latest/AxoraKeyM92.apk) |
-| التلفاز | [AxoraKeyM92-TV.apk](https://github.com/MAJEDX92/AxoraKeyM92/releases/download/tv-latest/AxoraKeyM92-TV.apk) |
+| التلفاز | [AxoraKeyTv.apk](https://github.com/MAJEDX92/AxoraKeyM92/releases/download/tv-latest/AxoraKeyTv.apk) |
 
 ---
 
