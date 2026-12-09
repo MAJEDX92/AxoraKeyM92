@@ -19,6 +19,7 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * تحديث نسخة التلفاز من داخل التطبيق (زر «تحديث التطبيق» في الإعدادات).
@@ -39,7 +40,8 @@ object Updater {
     private var render: ((State) -> Unit)? = null
     private var state = State(-1, "", false)
 
-    @Volatile private var busy = false
+    private val busy = AtomicBoolean(false)
+   @Volatile private var worker: Thread? = null
     @Volatile private var ready: File? = null
     private var needPerm = false
 
@@ -52,7 +54,7 @@ object Updater {
         host = a
         render = r
         val f = ready
-        if (!busy && f != null && f.exists()) {
+        if (!busy.get() && f != null && f.exists()) {
             if (needPerm && canInstall(a)) {
                 // رجع المستخدم من شاشة الإذن بعد تفعيله: نكمل التثبيت وحدنا
                 install(a, f)
@@ -67,20 +69,23 @@ object Updater {
     fun detach() {
         host = null
         render = null
+        worker?.interrupt()
+        worker = null
     }
 
     /** الضغطة الواحدة: بحث ← تنزيل ← فتح مثبّت النظام (أو إكمال التثبيت إن كان الملف جاهزًا) */
     fun press(a: Activity) {
-        if (busy) return
+        if (!busy.compareAndSet(false, true)) return
         val f = ready
         if (f != null && f.exists()) {
+           busy.set(false)
             install(a, f)
             return
         }
-        busy = true
+        busy.set(true)
         show(State(-1, "جارٍ البحث عن تحديث…", true))
         val app = a.applicationContext
-        Thread {
+        val t = Thread {
             try {
                 val info = fetch()
                 if (info.code <= BuildConfig.VERSION_CODE) {
@@ -95,13 +100,13 @@ object Updater {
                         else show(State(-1, "التحديث جاهز · اضغط للتثبيت", false))
                     }
                 }
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 if (e !is IOException) TvLog.note(app, "تحديث", e)
                 show(State(-1, "تعذّر التحديث: " + why(e) + " · اضغط للمحاولة مرة أخرى", false))
             } finally {
-                busy = false
+                busy.set(false); if (worker === Thread.currentThread()) worker = null
             }
-        }.start()
+        }; worker = t; t.start()
     }
 
     private fun show(s: State) {
@@ -122,8 +127,9 @@ object Updater {
                 try {
                     a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.packageName)))
                     return
-                } catch (e: Throwable) {
+                } catch (e: Exception) {
                     // لا توجد شاشة مباشرة لهذا الإذن على هذا الجهاز: يعرض مثبّت النظام نافذته الخاصة بزر «الإعدادات»
+                return
                 }
             }
             needPerm = false
@@ -133,7 +139,7 @@ object Updater {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             a.startActivity(i)
             show(State(-1, "اضغط «تثبيت» في نافذة النظام لإكمال التحديث", false))
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             TvLog.note(a, "تحديث", e)
             show(State(-1, "تعذّر فتح المثبّت (" + why(e) + ") · اضغط للمحاولة مرة أخرى", false))
         }
