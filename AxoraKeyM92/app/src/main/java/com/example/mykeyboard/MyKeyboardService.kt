@@ -693,7 +693,7 @@ class MyKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         step("aiCancel") { aiCall?.cancel() }
-        step("removeAiFlush") { mainH.removeCallbacks(aiFlush) }
+        step("removeAiFlush") { mainH.removeCallbacksAndMessages(null) }
         step("hideTrBubble") { hideTrBubble() }
         step("hidePill") { hidePill() }
         step("unregisterShots") {
@@ -2045,14 +2045,14 @@ class MyKeyboardService : InputMethodService() {
         aiRebuild()
         aiFillInput()
         aiCall = AiChat.ask(hist, object : AiChat.Listener {
-            override fun onText(raw: String) {
-                if (id != aiReq) return
+            override fun onText(raw: String) { mainH.post {
+                if (id != aiReq) return@post
                 aiLive = raw
                 if (!aiFlushing) {
                     aiFlushing = true
                     mainH.postDelayed(aiFlush, 70L)
                 }
-            }
+            } }
 
             override fun onDone(raw: String) {
                 mainH.post { if (id == aiReq) aiFinish(raw) }
@@ -3313,10 +3313,10 @@ class MyKeyboardService : InputMethodService() {
     private val gifLoading = HashSet<String>()
 
     private fun httpBytes(url: String): ByteArray? = try {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = URL(url).openConnection() as HttpURLConnection; try {
         c.connectTimeout = 8000
         c.readTimeout = 15000
-        c.inputStream.use { it.readBytes() }
+        c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
     } catch (e: Throwable) { null }
 
     private fun openGif() {
@@ -3330,12 +3330,6 @@ class MyKeyboardService : InputMethodService() {
         gifQuery = q
         // بلا مفتاح خاص نستعمل مفتاح GIPHY العام المجاني للتجربة
         val key = BuildConfig.GIPHY_KEY.ifEmpty { "dc6zaTOxFJmzC" }
-        if (key.isEmpty()) {
-            gifItems = emptyList()
-            gifMsg = "لتشغيل GIF أضف مفتاح GIPHY في إعدادات المستودع (GIPHY_KEY)"
-            render()
-            return
-        }
         gifItems = emptyList()
         gifMsg = "جاري التحميل…"
         render()
@@ -4605,13 +4599,12 @@ class MyKeyboardService : InputMethodService() {
         val names = listOf("الحافظة", "الجمل المستخدمة", "جّمَلَ مَزِخرفُةّ 🔥", "حب")
         // أوزان التبويبات (بكسل عند 1080) من الأسطر المقيسة: حب | زخرفة | الجمل | الحافظة
         val weights = listOf(198f, 364f, 308f, 210f)
-        clipTab = 0
-        val gapB = (b * 0.0079f).toInt()
+                val gapB = (b * 0.0079f).toInt()
         val inset = (b * 0.0046f).toInt()
         val tabs = newRow(tabsH)
         tabs.background = if (Pal.glass) GlassBar(inset, gapB) else InsetDrawable(pillDrawable(), inset, 0, inset, gapB)
         val tsz = labelPx() / b
-        for (i in 0 downTo 0) {
+        for (i in 3 downTo 0) {
             val cell = FrameLayout(this)
             cell.addView(Key(names[i], kind = kTab, ts = tsz, active = clipTab == i) {
                 clipTab = i
