@@ -41,7 +41,7 @@ android {
             applicationId = "com.example.keyboardtvm92"
             versionNameSuffix = "-tv"
             buildConfigField("boolean", "IS_TV", "true")
-            manifestPlaceholders["appLabel"] = "AxoraKeyTVM92"
+            manifestPlaceholders["appLabel"] = "AxoraKeyTv"
             // التلفاز فقط: رقم الإصدار يزيد وحده مع كل بناء على GitHub، فيعرف زر «تحديث التطبيق» أن هناك نسخة أحدث
             val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
             if (ciRun != null) versionCode = 100 + ciRun

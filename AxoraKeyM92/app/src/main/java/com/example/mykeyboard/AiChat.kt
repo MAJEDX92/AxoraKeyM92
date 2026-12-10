@@ -49,7 +49,7 @@ object AiChat {
                 Thread {
                     try {
                         c.disconnect()
-                    } catch (e: Throwable) {
+                    } catch (e: Exception) {
                     }
                 }.start()
             }
@@ -81,7 +81,10 @@ object AiChat {
     private const val STOP = 1
     private const val FAIL = 2
     private const val NET = 3
-
+    private val RE_HEADING = Regex("(?m)^[ \\t]{0,3}#{1,6}[ \\t]+")
+    private val RE_BULLET = Regex("(?m)^([ \\t]*)[-*][ \\t]+")
+    private val RE_BLANKS = Regex("\\n{3,}")
+    
     /** يبدأ الطلب في خيط مستقل ويعيد مقبضًا لإلغائه */
     fun ask(history: List<Msg>, l: Listener): Call {
         val call = Call()
@@ -89,7 +92,7 @@ object AiChat {
         Thread {
             try {
                 work(call, msgs, l)
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 if (!call.cancelled) l.onError("تعذّر الحصول على رد، حاول مرة أخرى")
             }
         }.start()
@@ -101,9 +104,9 @@ object AiChat {
         var t = s.replace("\r", "")
         t = t.replace("```", "").replace("`", "")
         t = t.replace("**", "").replace("__", "")
-        t = Regex("(?m)^[ \\t]{0,3}#{1,6}[ \\t]+").replace(t, "")
-        t = Regex("(?m)^([ \\t]*)[-*][ \\t]+").replace(t) { m -> m.groupValues[1] + "• " }
-        t = Regex("\\n{3,}").replace(t, "\n\n")
+        t = RE_HEADING.replace(t, "")
+        t = RE_BULLET.replace(t) { m -> m.groupValues[1] + "• " }
+        t = RE_BLANKS.replace(t, "\n\n")
         return t.trim()
     }
 
@@ -241,7 +244,7 @@ object AiChat {
                 val loc = c.getHeaderField("Location")
                 try {
                     c.disconnect()
-                } catch (e: Throwable) {
+                } catch (e: Exception) {
                 }
                 if (loc.isNullOrEmpty() || hops >= 2) {
                     hold(r.id, 120L)
@@ -268,7 +271,7 @@ object AiChat {
                 return FAIL
             }
             if (r.stream) {
-                val rd = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8))
+                BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { rd ->
                 while (true) {
                     val line = rd.readLine() ?: break
                     if (call.cancelled) return STOP
@@ -281,7 +284,7 @@ object AiChat {
                         acc.append(piece)
                         l.onText(visible(acc.toString()))
                     }
-                }
+                } }
             } else {
                 acc.append(messageOf(readAll(c)))
             }
@@ -293,8 +296,8 @@ object AiChat {
                 fails.add(r.id + (if (slow) ":slow" else ":io"))
                 return if (slow) FAIL else NET
             }
-            // وصل جزء من الرد ثم انقطع الاتصال: نكتفي بما وصل
-        } catch (e: Throwable) {
+           val partial = visible(acc.toString()).trim(); l.onError(if (partial.isNotEmpty()) "انقطع الاتصال أثناء استلام الرد:\n$partial" else "انقطع الاتصال أثناء استلام الرد"); return STOP  // وصل جزء من الرد ثم انقطع الاتصال: نكتفي بما وصل
+        } catch (e: Exception) {
             if (call.cancelled) return STOP
             hold(r.id, 60L)
             fails.add(r.id + ":err")
@@ -303,7 +306,7 @@ object AiChat {
             call.conn = null
             try {
                 conn?.disconnect()
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
             }
         }
         val text = visible(acc.toString())
@@ -324,7 +327,7 @@ object AiChat {
             if (ch.length() == 0) return null
             val dl = ch.optJSONObject(0)?.optJSONObject("delta") ?: return null
             if (dl.isNull("content")) null else dl.optString("content", "")
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             null
         }
     }
@@ -341,7 +344,7 @@ object AiChat {
                 if (m != null && !m.isNull("content")) return m.optString("content", "")
             }
             ""
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             if (t.startsWith("{") || t.startsWith("[")) "" else t
         }
     }

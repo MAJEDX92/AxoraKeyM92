@@ -109,7 +109,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AxoraKeyM92-TV-apk
+          name: AxoraKeyTv-apk
           path: AxoraKeyM92/app/build/outputs/apk/tv/debug/app-tv-debug.apk
 
       # ينشر آخر نسخة (تلفاز وجوال) في إصدار GitHub ثابت الوسم (tv-latest / phone-latest) ليحدّث التطبيق نفسه
@@ -126,7 +126,7 @@ jobs:
             OUT=AxoraKeyM92/app/build/outputs/apk/$FL/debug
             TAG=$FL-latest
             NAME=AxoraKeyM92.apk
-            [ "$FL" = tv ] && NAME=AxoraKeyM92-TV.apk
+            [ "$FL" = tv ] && NAME=AxoraKeyTv.apk
             mkdir -p /tmp/rel/$FL
             cp "$OUT/app-$FL-debug.apk" /tmp/rel/$FL/$NAME
             VC=$(jq -r '.elements[0].versionCode // empty' "$OUT/output-metadata.json" 2>/dev/null || true)
