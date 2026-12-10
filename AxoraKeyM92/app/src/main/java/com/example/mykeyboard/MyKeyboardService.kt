@@ -757,11 +757,11 @@ class MyKeyboardService : InputMethodService() {
 
     // التلفاز: تظهر اللوحة دائمًا، حتى لو كان الريموت أو لوحة مفاتيح متصلة تُبلّغ النظام بوجود لوحة فعلية
     // (الافتراضي في أندرويد يخفي لوحة الشاشة حينها فيبدو أن الكيبورد لا يعمل)
-    override fun onEvaluateInputViewShown(): Boolean = if (isTv) true else super.onEvaluateInputViewShown()
+    override fun onEvaluateInputViewShown(): Boolean = if (isTv) { val info = currentInputEditorInfo; info != null && (info.inputType and android.text.InputType.TYPE_MASK_CLASS) != android.text.InputType.TYPE_NULL } else super.onEvaluateInputViewShown()
 
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
         val shown = super.onShowInputRequested(flags, configChange)
-        return if (isTv) true else shown
+        return if (isTv) { val info = currentInputEditorInfo; val editable = info != null && (info.inputType and android.text.InputType.TYPE_MASK_CLASS) != android.text.InputType.TYPE_NULL; val explicit = (flags and android.view.inputmethod.InputMethod.SHOW_EXPLICIT) != 0; editable && explicit } else shown
     }
 
     // التلفاز: اللوحة تطفو فوق التطبيق بدل أن تُصغّر محتواه، فيظهر التطبيق نفسه على جانبيها
@@ -881,7 +881,7 @@ class MyKeyboardService : InputMethodService() {
         emoSearch = false
         emoBuf.setLength(0)
         gifSearch = false
-        if (!restarting) aiClose(false)
+        if (!restarting) aiClose(false); if (!restarting && isTv) { tvX = -1f; tvY = -1f; tvSet(null) }
         swipeAlts = emptyList()
         page = ""
         val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
@@ -3618,10 +3618,7 @@ class MyKeyboardService : InputMethodService() {
             if (tvX < 0) {
                 // أول مرة: أول حرف في صف الحروف الأول
                 // نتجاوز زر «ع» في الشريط العلوي ونبدأ من أول حرف فعلي في الصفوف
-                val keys = list.filterIsInstance<Key>()
-                tvSet(keys.firstOrNull { it.cal != 0 && it.label.length == 1 }
-                    ?: keys.firstOrNull { it.label.length == 1 } ?: list[0])
-                return@post
+                tvSet(null); return@post
             }
             tvSet(list.minByOrNull { val (x, y) = centerOf(it); (x - tvX) * (x - tvX) + (y - tvY) * (y - tvY) })
         }
@@ -4556,9 +4553,8 @@ class MyKeyboardService : InputMethodService() {
     private fun buildClip() {
         val b = base()
         // لا تظهر الأشرطة إلا عند وجود منسوخ (تبويب الحافظة فقط)
-        val hideBars = clipTab == 0 && clips.isEmpty() && !isTv
-        val tabsH = if (hideBars) 0 else clipTabsH()
-        if (!hideBars) toolbarBox.addView(clipTabsBar(b, tabsH))
+        clipTab = 0; val hideBars = clipTab == 0 && clips.isEmpty() && !isTv
+       val tabsH = 0
 
         val tealH = if (hideBars) 0 else clipTealH()
         val itemH = clipRowH()
@@ -4571,12 +4567,7 @@ class MyKeyboardService : InputMethodService() {
         if (clipTab == 0 && shots.isNotEmpty()) {
             appendClipShotsSection(list, shots, itemH, b)
         }
-        val items: List<Pair<String, Boolean>> = when (clipTab) {
-            0 -> clipItems().filter { !it.first.startsWith("img:") }
-            1 -> phrases.map { it to false }
-            2 -> decorated.map { it to false }
-            else -> love.map { it to false }
-        }
+        val items: List<Pair<String, Boolean>> = clipItems().filter { !it.first.startsWith("img:") } 
         if (items.isEmpty()) list.addView(clipEmptyView())
         val textPx = calSize(6)
         val lineH = max(1, (b * 0.0009f).toInt())
